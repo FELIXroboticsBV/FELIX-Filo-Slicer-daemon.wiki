@@ -1,8 +1,4 @@
-# API Reference 
-
 > _this wiki is meant for developers and not for users_ 
-
-# API Reference
 
 ### Request
 
