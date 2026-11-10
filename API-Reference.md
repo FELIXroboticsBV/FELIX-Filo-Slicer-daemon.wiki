@@ -45,6 +45,8 @@ On error, `data` is omitted and `message` explains the problem.
 
 ---
 
+## Model loading and manipulation
+
 ### `load_model`
 
 Loads a model file and caches it. The `path` is used as the model's ID in later commands.
@@ -81,7 +83,217 @@ Response:
 
 Errors: `invalid_parameters` (missing path, file not found, unreadable file), `failed` (file contains no objects).
 
+### `add_instance`
+
+Adds an instance (copy) of a loaded object to the plate.
+
+| param       | type       | required | description                   |
+| ----------- | ---------- | -------- | ----------------------------- |
+| `model_key` | string     | yes      | key returned by `load_model`  |
+| `transform` | 4×4 matrix | no       | transform of the new instance |
+
+Without `transform`, the new instance copies the transform of the first instance, so it sits in the same spot. Move it with `set_transform`.
+
+Request:
+
+```json
+{
+  "id": 7,
+  "cmd": "add_instance",
+  "params": {
+    "model_key": "/home/user/models/cube.stl",
+    "transform": [
+      [1, 0, 0, 50],
+      [0, 1, 0, 50],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1]
+    ]
+  }
+}
+```
+
+Response:
+
+```json
+{
+  "id": 7,
+  "code": "ok",
+  "message": "Successfully added an instance",
+  "data": {
+    "model_key": "/home/user/models/cube.stl",
+    "instance": 1,
+    "count": 2,
+    "bbox_min": [40, 40, 0],
+    "bbox_max": [60, 60, 20]
+  }
+}
+```
+
+`instance` is the index of the new instance and `count` is the total number of instances of this object. The bounding box is in plate coordinates.
+
+Errors: `invalid_parameters` (missing or unknown `model_key`, malformed `transform`).
+
 ---
+
+### `set_transform`
+
+Sets the transform of one or more instances. All entries are checked first, so if any entry is invalid, nothing is changed.
+
+| param                   | type       | required | description                          |
+| ----------------------- | ---------- | -------- | ------------------------------------ |
+| `objects`               | array      | yes      | non-empty list of entries            |
+| `objects[].model_key`   | string     | yes      | key returned by `load_model`         |
+| `objects[].instance_id` | integer    | yes      | instance index, `0` is the first one |
+| `objects[].transform`   | 4×4 matrix | yes      | new transform of the instance        |
+
+Request:
+
+```json
+{
+  "id": 8,
+  "cmd": "set_transform",
+  "params": {
+    "objects": [
+      {
+        "model_key": "/home/user/models/cube.stl",
+        "instance_id": 0,
+        "transform": [
+          [1, 0, 0, 100],
+          [0, 1, 0, 100],
+          [0, 0, 1, 0],
+          [0, 0, 0, 1]
+        ]
+      }
+    ]
+  }
+}
+```
+
+Response:
+
+```json
+{
+  "id": 8,
+  "code": "ok",
+  "message": "Successfully set the transforms",
+  "data": [
+    {
+      "model_key": "/home/user/models/cube.stl",
+      "bbox_min": [90, 90, 0],
+      "bbox_max": [110, 110, 20]
+    }
+  ]
+}
+```
+
+`data` is in the same order as `objects`. The bounding boxes are in plate coordinates.
+
+Errors: `failed` (empty or missing `objects`, unknown `model_key`, `instance_id` out of range, malformed `transform`).
+
+---
+
+### `remove_model`
+
+Removes a loaded object from the plate, together with all of its instances. The `model_key` can no longer be used afterwards.
+
+| param       | type   | required | description                  |
+| ----------- | ------ | -------- | ---------------------------- |
+| `model_key` | string | yes      | key returned by `load_model` |
+
+For a file with several objects, only the object with that key is removed. The other objects from the same file (`<path>:<index>`) stay on the plate.
+
+Request:
+
+```json
+{
+  "id": 10,
+  "cmd": "remove_model",
+  "params": { "model_key": "/home/user/models/cube.stl" }
+}
+```
+
+Response:
+
+```json
+{
+  "id": 10,
+  "code": "ok",
+  "message": "Successfully removed the model",
+  "data": {
+    "model_key": "/home/user/models/cube.stl",
+    "removed_instances": 2,
+    "remaining_models": 0
+  }
+}
+```
+
+`removed_instances` is the number of instances that were removed with the object. `remaining_models` is the number of objects still on the plate.
+
+Errors: `busy` (a slice is running), `invalid_parameters` (missing or unknown `model_key`), `failed` (object not found on the plate).
+
+---
+
+### `remove_instance`
+
+Removes one instance of a loaded object. Removing the last instance removes the whole object, because an object without instances cannot be sliced.
+
+| param         | type    | required | description                          |
+| ------------- | ------- | -------- | ------------------------------------ |
+| `model_key`   | string  | yes      | key returned by `load_model`         |
+| `instance_id` | integer | yes      | instance index, `0` is the first one |
+
+The instances after the removed one move down by one index. For example, removing instance `1` of three makes the old instance `2` the new instance `1`.
+
+Request:
+
+```json
+{
+  "id": 11,
+  "cmd": "remove_instance",
+  "params": { "model_key": "/home/user/models/cube.stl", "instance_id": 1 }
+}
+```
+
+Response:
+
+```json
+{
+  "id": 11,
+  "code": "ok",
+  "message": "Successfully removed the instance",
+  "data": {
+    "model_key": "/home/user/models/cube.stl",
+    "instance": 1,
+    "count": 1,
+    "model_removed": false
+  }
+}
+```
+
+Response when the last instance is removed:
+
+```json
+{
+  "id": 12,
+  "code": "ok",
+  "message": "Removed the last instance, model was removed from the plate",
+  "data": {
+    "model_key": "/home/user/models/cube.stl",
+    "instance": 0,
+    "count": 0,
+    "model_removed": true
+  }
+}
+```
+
+`count` is the number of instances left. When `model_removed` is `true`, the `model_key` can no longer be used.
+
+Errors: `busy` (a slice is running), `invalid_parameters` (missing or unknown `model_key`, `instance_id` out of range), `failed` (object not found on the plate).
+
+
+---
+
+## Slicing and printer configuration
 
 ### `set_printer`
 
@@ -352,6 +564,10 @@ Response on failure:
 
 `state` is one of: `idle`, `slicing`, `done`, `failed`, `canceled`.
 
+---
+
+## Querying Orca state 
+
 ### `get_state`
 
 Retrieves information about the current state of the orca.
@@ -382,112 +598,4 @@ Response:
   "id": 6
 }
 ```
-
-### `add_instance`
-
-Adds an instance (copy) of a loaded object to the plate.
-
-| param       | type       | required | description                   |
-| ----------- | ---------- | -------- | ----------------------------- |
-| `model_key` | string     | yes      | key returned by `load_model`  |
-| `transform` | 4×4 matrix | no       | transform of the new instance |
-
-Without `transform`, the new instance copies the transform of the first instance, so it sits in the same spot. Move it with `set_transform`.
-
-Request:
-
-```json
-{
-  "id": 7,
-  "cmd": "add_instance",
-  "params": {
-    "model_key": "/home/user/models/cube.stl",
-    "transform": [
-      [1, 0, 0, 50],
-      [0, 1, 0, 50],
-      [0, 0, 1, 0],
-      [0, 0, 0, 1]
-    ]
-  }
-}
-```
-
-Response:
-
-```json
-{
-  "id": 7,
-  "code": "ok",
-  "message": "Successfully added an instance",
-  "data": {
-    "model_key": "/home/user/models/cube.stl",
-    "instance": 1,
-    "count": 2,
-    "bbox_min": [40, 40, 0],
-    "bbox_max": [60, 60, 20]
-  }
-}
-```
-
-`instance` is the index of the new instance and `count` is the total number of instances of this object. The bounding box is in plate coordinates.
-
-Errors: `invalid_parameters` (missing or unknown `model_key`, malformed `transform`).
-
----
-
-### `set_transform`
-
-Sets the transform of one or more instances. All entries are checked first, so if any entry is invalid, nothing is changed.
-
-| param                   | type       | required | description                          |
-| ----------------------- | ---------- | -------- | ------------------------------------ |
-| `objects`               | array      | yes      | non-empty list of entries            |
-| `objects[].model_key`   | string     | yes      | key returned by `load_model`         |
-| `objects[].instance_id` | integer    | yes      | instance index, `0` is the first one |
-| `objects[].transform`   | 4×4 matrix | yes      | new transform of the instance        |
-
-Request:
-
-```json
-{
-  "id": 8,
-  "cmd": "set_transform",
-  "params": {
-    "objects": [
-      {
-        "model_key": "/home/user/models/cube.stl",
-        "instance_id": 0,
-        "transform": [
-          [1, 0, 0, 100],
-          [0, 1, 0, 100],
-          [0, 0, 1, 0],
-          [0, 0, 0, 1]
-        ]
-      }
-    ]
-  }
-}
-```
-
-Response:
-
-```json
-{
-  "id": 8,
-  "code": "ok",
-  "message": "Successfully set the transforms",
-  "data": [
-    {
-      "model_key": "/home/user/models/cube.stl",
-      "bbox_min": [90, 90, 0],
-      "bbox_max": [110, 110, 20]
-    }
-  ]
-}
-```
-
-`data` is in the same order as `objects`. The bounding boxes are in plate coordinates.
-
-Errors: `failed` (empty or missing `objects`, unknown `model_key`, `instance_id` out of range, malformed `transform`).
-
 
