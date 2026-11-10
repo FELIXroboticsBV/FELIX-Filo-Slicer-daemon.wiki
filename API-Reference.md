@@ -137,7 +137,7 @@ Errors: `invalid_parameters` (missing or unknown `model_key`, malformed `transfo
 
 ### `set_transform`
 
-Sets the transform of one or more instances. All entries are checked first, so if any entry is invalid, nothing is changed.
+Sets the transform of one or more instances. All entries are checked first, so if any entry is invalid, nothing is changed. Transformation is retrieved from 4x4 world matrix that concatenates scale, translation and rotation into a single matix 
 
 | param                   | type       | required | description                          |
 | ----------------------- | ---------- | -------- | ------------------------------------ |
